@@ -13,8 +13,8 @@ indirect = "none"
 
 [bind]
 code = [
-  "schemabridge.v", "mapping.v", "emit.v", "openapi.v",
-  "schemabridge_test.v", "schemabridge_laws_test.v",
+  "schemabridge.v", "mapping.v", "emit.v", "openapi.v", "schemabridge_test.v",
+  "schemabridge_laws_test.v",
 ]
 
 [cases.exact-schema-export-and-determinism]
@@ -162,3 +162,9 @@ then.ok = false
 then.error_code = "266011"
 then.category = "invalid_input"
 then.bool_output = true
+
+[approval]
+behavior_ref = "dr2b:c18b2e460039"
+assurance_ref = "dr2a:4b5d5f5b1449"
+by = "Lukasz Radkiewicz"
+at = 2026-12-15T17:57:52Z
