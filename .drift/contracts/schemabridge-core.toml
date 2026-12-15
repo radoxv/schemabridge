@@ -1,0 +1,164 @@
+drift = "0.3"
+id = "schemabridge-core"
+intent = "Verify deterministic JSON Schema 2020-12 and OpenAPI 3.1.1 export over codec.schema with 3-axis semantic loss reporting, strict codec.json parity (null!=absent, UTF-8 max_bytes vs maxLength, lexical vs mathematical integers, f32/i64/u64/bytes_t losses), explicit UnknownFieldPolicy, max_losses overflow reporting, error-atomic buffer emission, and OpenAPI duplicate-name/remote-ref rejection."
+
+[use]
+profile = "schemabridge-api@1"
+
+[scope]
+surface = "schemabridge"
+writes = ["dst"]
+reads = []
+indirect = "none"
+
+[bind]
+code = [
+  "schemabridge.v", "mapping.v", "emit.v", "openapi.v",
+  "schemabridge_test.v", "schemabridge_laws_test.v",
+]
+
+[cases.exact-schema-export-and-determinism]
+at = ["unit"]
+writes = ["dst"]
+when.operation = "exact_export_determinism"
+when.mode = "exact"
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+then.bool_secondary = true
+then.text_output = "https://json-schema.org/draft/2020-12/schema"
+
+[cases.exact-rejects-utf8-max-bytes]
+at = ["unit"]
+writes = []
+when.operation = "utf8_max_bytes_exact"
+when.mode = "exact"
+when.limit = 4
+then.ok = false
+then.error_code = "266005"
+then.category = "unsupported"
+then.bool_output = true
+
+[cases.annotated-preserves-max-bytes-without-maxlength]
+at = ["unit"]
+writes = ["dst"]
+when.operation = "utf8_max_bytes_annotated"
+when.mode = "annotated"
+when.limit = 4
+then.ok = true
+then.error_code = ""
+then.int_output = 4
+then.bool_output = true
+then.bool_secondary = true
+
+[cases.null-rejected-vs-absent-and-allow-null-loss]
+at = ["unit"]
+writes = []
+when.operation = "null_policy_parity"
+when.flag = true
+then.ok = false
+then.error_code = "266005"
+then.category = "unsupported"
+then.bool_output = true
+then.bool_secondary = true
+
+[cases.int64-precision-policy-53bit-blocks-exact]
+at = ["unit"]
+writes = []
+when.operation = "int64_precision_53bit"
+when.policy = "ieee754_53bit"
+then.ok = false
+then.error_code = "266005"
+then.category = "unsupported"
+then.bool_output = true
+
+[cases.int64-precision-policy-64bit-allows-exact]
+at = ["unit"]
+writes = ["dst"]
+when.operation = "int64_precision_64bit"
+when.policy = "exact_64bit"
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+then.bool_secondary = false
+
+[cases.f32-and-bytes-blocking-losses-no-base64]
+at = ["unit"]
+writes = ["dst"]
+when.operation = "f32_and_bytes_annotated"
+when.mode = "annotated"
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+then.bool_secondary = true
+then.text_output = "bytes"
+
+[cases.f64-finite-bounds-warning-and-exact-export]
+at = ["unit"]
+writes = ["dst"]
+when.operation = "f64_finite_bounds_warning"
+when.mode = "exact"
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+then.bool_secondary = true
+then.text_output = "f64_finite_bounds"
+
+[cases.unknown-field-policy-reject-vs-ignore-and-unset]
+at = ["unit"]
+writes = ["dst"]
+when.operation = "unknown_field_policy"
+when.policy = "reject"
+then.ok = true
+then.error_code = ""
+then.bool_output = false
+then.bool_secondary = true
+then.text_output = "266001"
+
+[cases.max-losses-overflow-reports-first-field]
+at = ["unit"]
+writes = []
+when.operation = "max_losses_overflow"
+when.limit = 1
+then.ok = false
+then.error_code = "266006"
+then.category = "limit_exceeded"
+then.text_output = "first_lossy"
+
+[cases.buffer-short-by-one-byte-atomic]
+at = ["unit"]
+writes = []
+when.operation = "buffer_short_by_one"
+then.ok = false
+then.error_code = "266007"
+then.category = "limit_exceeded"
+then.bool_output = true
+
+[cases.openapi-311-deterministic-and-fingerprint]
+at = ["unit"]
+writes = ["dst"]
+when.operation = "openapi_deterministic"
+when.mode = "annotated"
+then.ok = true
+then.error_code = ""
+then.bool_output = true
+then.bool_secondary = true
+then.text_output = "3.1.1|radoxv.schemabridge.v1"
+
+[cases.openapi-rejects-duplicate-name]
+at = ["unit"]
+writes = []
+when.operation = "openapi_duplicate_name"
+then.ok = false
+then.error_code = "266009"
+then.category = "conflict"
+then.bool_output = true
+
+[cases.openapi-rejects-remote-ref]
+at = ["unit"]
+writes = []
+when.operation = "openapi_remote_ref"
+then.ok = false
+then.error_code = "266011"
+then.category = "invalid_input"
+then.bool_output = true
