@@ -19,16 +19,40 @@ mut:
 	first_blocking_name string
 }
 
-fn new_loss_collector(field_count int, max_losses int) !LossCollector {
+fn max_possible_losses(field_count int) int {
+	if field_count <= 0 {
+		return 2
+	}
+	max_safe_fields := (max_int - 2) / max_losses_per_field
+	if field_count > max_safe_fields {
+		return max_int
+	}
+	return 2 + field_count * max_losses_per_field
+}
+
+fn checked_loss_alloc_cap(field_count int, max_losses int, elem_size int) !int {
 	if max_losses <= 0 {
 		return errors.new_literal(err_invalid_limits, .invalid_input, 'max_losses must be > 0')
 	}
 	if field_count < 0 {
 		return errors.new_literal(err_invalid_limits, .invalid_input, 'invalid negative field count')
 	}
+	if elem_size <= 0 {
+		return errors.new_literal(err_invalid_limits, .internal, 'invalid element size')
+	}
 	// Upper bound on possible losses for a schema prevents excessive preallocation when max_losses is large.
-	max_possible := i64(2) + i64(field_count) * i64(max_losses_per_field)
-	alloc_cap := if i64(max_losses) < max_possible { max_losses } else { int(max_possible) }
+	max_possible := max_possible_losses(field_count)
+	alloc_cap := if max_losses < max_possible { max_losses } else { max_possible }
+	// Leave headroom for runtime allocator overhead so alloc_cap * elem_size + overhead never overflows int.
+	max_alloc_elems := (max_int - 64) / elem_size
+	if alloc_cap > max_alloc_elems {
+		return errors.new_literal(err_invalid_limits, .limit_exceeded, 'loss collector allocation exceeds addressable size')
+	}
+	return alloc_cap
+}
+
+fn new_loss_collector(field_count int, max_losses int) !LossCollector {
+	alloc_cap := checked_loss_alloc_cap(field_count, max_losses, int(sizeof(OwnedLoss)))!
 	return LossCollector{
 		max_losses: max_losses
 		losses:     []OwnedLoss{cap: alloc_cap}
@@ -149,6 +173,21 @@ fn (mut c LossCollector) destroy() {
 }
 
 fn analyze_field(mut c LossCollector, f schema.FieldView, opts BridgeOptions) ! {
+	if f.kind == .unset || int(f.kind) < int(schema.FieldKind.bool_t)
+		|| int(f.kind) > int(schema.FieldKind.string_t) {
+		return errors.new_literal(err_uninitialized, .invalid_input, 'invalid schema field kind')
+	}
+	if f.requirement == .unset
+		|| (f.requirement != .required && f.requirement != .optional
+			&& f.requirement != .deprecated) {
+		return errors.new_literal(err_uninitialized, .invalid_input, 'invalid schema field requirement')
+	}
+	if f.default_val.kind != .none_default && f.default_val.kind != .bool_val
+		&& f.default_val.kind != .i64_val && f.default_val.kind != .u64_val
+		&& f.default_val.kind != .f64_val {
+		return errors.new_literal(err_uninitialized, .invalid_input, 'invalid schema field default kind')
+	}
+
 	// Axis 1: lexical_parser (codec.json parses integers lexically vs JSON Schema mathematical integer).
 	match f.kind {
 		.i8_t, .i16_t, .i32_t, .i64_t {
@@ -188,9 +227,6 @@ fn analyze_field(mut c LossCollector, f schema.FieldView, opts BridgeOptions) ! 
 			c.push(f.id, f.name, true, 'bytes_t', 'JSON Schema has no native raw-byte type and codec.json does not enforce base64 contentEncoding',
 				.value_validation, .blocking)!
 		}
-		.unset {
-			return errors.new_literal(err_uninitialized, .invalid_input, 'invalid schema field kind')
-		}
 		else {}
 	}
 	if (f.kind == .string_t || f.kind == .bytes_t) && f.max_bytes > 0 {
@@ -221,11 +257,7 @@ fn compute_default_max_losses(field_count int) int {
 	if field_count <= 0 {
 		return 16
 	}
-	total := i64(2) + i64(field_count) * i64(max_losses_per_field)
-	if total > i64(max_int) {
-		return max_int
-	}
-	return int(total)
+	return max_possible_losses(field_count)
 }
 
 fn fetch_field_at(s &schema.Schema, idx int) !schema.FieldView {

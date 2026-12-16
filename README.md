@@ -146,7 +146,7 @@ leak-free under `-gc none` with `make lsan`).
 Pins live in [`.v-version`](.v-version), [`tools/v-commit`](tools/v-commit),
 [`vlint.toml`](vlint.toml), [`tools/drift/cli-version`](tools/drift/cli-version),
 and [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (1 contract / 14
-cases, pending owner approval for `v0.1.0`). Install `base`, `memory`,
+cases, owner-approved for `v0.1.0`). Install `base`, `memory`,
 `kernels`, and `codec` in `~/.vmodules` or as sibling checkouts.
 
 ```sh

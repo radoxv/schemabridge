@@ -46,7 +46,10 @@ reporting aligned with `codec.json.validate_against_schema` (pinned compiler in
 - **Governance:** never weaken tests or oracles, fabricate or reuse stale
   evidence, edit trust roots, or run `drift approve` on the owner's behalf.
 - Update `CHANGELOG.md` under `## [Unreleased]` for code, build, and contract
-  PRs unless `skip-changelog` is applied.
+  PRs unless `skip-changelog` is applied. On green code PRs, consider a
+  [Countergreen](https://github.com/rad-ox/countergreen) test-adequacy review
+  before merge and an [Assertide](https://github.com/rad-ox/assertide)
+  evidence-bound check on completion/release handoffs.
 
 ## Verify
 
