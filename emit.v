@@ -58,8 +58,13 @@ fn (mut e EmitSink) track_parent_member() ! {
 	}
 }
 
+fn (e &EmitSink) can_write_value() bool {
+	return e.state == .root_empty || e.state == .obj_value || e.state == .arr_first
+		|| e.state == .arr_comma
+}
+
 fn (e &EmitSink) after_value_state() SinkState {
-	if e.depth == 0 {
+	if e.depth <= 0 {
 		return .root_done
 	}
 	bit := u64(1) << u64(e.depth - 1)
@@ -131,6 +136,9 @@ fn wrap_encode_err(err IError) IError {
 
 fn (mut e EmitSink) begin_object() ! {
 	if e.measure_only {
+		if !e.can_write_value() {
+			return errors.new_literal(err_encode_failed, .internal, 'unexpected begin_object in json measurement state')
+		}
 		if e.depth >= 16 {
 			return errors.new_literal(err_encode_failed, .limit_exceeded, 'json encoding depth exceeded')
 		}
@@ -154,6 +162,9 @@ fn (mut e EmitSink) begin_object() ! {
 
 fn (mut e EmitSink) end_object() ! {
 	if e.measure_only {
+		if e.depth <= 0 || (e.state != .obj_first && e.state != .obj_comma) {
+			return errors.new_literal(err_encode_failed, .internal, 'unexpected end_object in json measurement state')
+		}
 		e.add_pos(1)!
 		e.depth--
 		e.state = e.after_value_state()
@@ -165,6 +176,9 @@ fn (mut e EmitSink) end_object() ! {
 
 fn (mut e EmitSink) begin_array() ! {
 	if e.measure_only {
+		if !e.can_write_value() {
+			return errors.new_literal(err_encode_failed, .internal, 'unexpected begin_array in json measurement state')
+		}
 		if e.depth >= 16 {
 			return errors.new_literal(err_encode_failed, .limit_exceeded, 'json encoding depth exceeded')
 		}
@@ -188,6 +202,9 @@ fn (mut e EmitSink) begin_array() ! {
 
 fn (mut e EmitSink) end_array() ! {
 	if e.measure_only {
+		if e.depth <= 0 || (e.state != .arr_first && e.state != .arr_comma) {
+			return errors.new_literal(err_encode_failed, .internal, 'unexpected end_array in json measurement state')
+		}
 		e.add_pos(1)!
 		e.depth--
 		e.state = e.after_value_state()
@@ -199,6 +216,9 @@ fn (mut e EmitSink) end_array() ! {
 
 fn (mut e EmitSink) write_key(k string) ! {
 	if e.measure_only {
+		if e.state != .obj_first && e.state != .obj_comma {
+			return errors.new_literal(err_encode_failed, .internal, 'unexpected write_key in json measurement state')
+		}
 		e.track_parent_member()!
 		k_u64 := u64(k.len)
 		if k_u64 > e.max_str_len {
@@ -218,6 +238,9 @@ fn (mut e EmitSink) write_key(k string) ! {
 
 fn (mut e EmitSink) write_string(v string) ! {
 	if e.measure_only {
+		if !e.can_write_value() {
+			return errors.new_literal(err_encode_failed, .internal, 'unexpected write_string in json measurement state')
+		}
 		if e.state == .arr_first || e.state == .arr_comma {
 			e.track_parent_member()!
 		}
@@ -239,6 +262,9 @@ fn (mut e EmitSink) write_string(v string) ! {
 
 fn (mut e EmitSink) write_bool(v bool) ! {
 	if e.measure_only {
+		if !e.can_write_value() {
+			return errors.new_literal(err_encode_failed, .internal, 'unexpected write_bool in json measurement state')
+		}
 		if e.state == .arr_first || e.state == .arr_comma {
 			e.track_parent_member()!
 		}
@@ -254,6 +280,9 @@ fn (mut e EmitSink) write_bool(v bool) ! {
 
 fn (mut e EmitSink) write_i64(v i64) ! {
 	if e.measure_only {
+		if !e.can_write_value() {
+			return errors.new_literal(err_encode_failed, .internal, 'unexpected write_i64 in json measurement state')
+		}
 		if e.state == .arr_first || e.state == .arr_comma {
 			e.track_parent_member()!
 		}
@@ -269,6 +298,9 @@ fn (mut e EmitSink) write_i64(v i64) ! {
 
 fn (mut e EmitSink) write_u64(v u64) ! {
 	if e.measure_only {
+		if !e.can_write_value() {
+			return errors.new_literal(err_encode_failed, .internal, 'unexpected write_u64 in json measurement state')
+		}
 		if e.state == .arr_first || e.state == .arr_comma {
 			e.track_parent_member()!
 		}
@@ -285,6 +317,9 @@ fn (mut e EmitSink) write_u64(v u64) ! {
 fn (mut e EmitSink) write_f64(v f64) ! {
 	norm := if v == 0.0 { 0.0 } else { v }
 	if e.measure_only {
+		if !e.can_write_value() {
+			return errors.new_literal(err_encode_failed, .internal, 'unexpected write_f64 in json measurement state')
+		}
 		if e.state == .arr_first || e.state == .arr_comma {
 			e.track_parent_member()!
 		}
@@ -335,6 +370,37 @@ fn compare_utf8_bytes(a string, b string) int {
 	return 0
 }
 
+fn sift_down_field_indices(s &schema.Schema, mut indices []int, start int, end int) ! {
+	if end <= 0 {
+		return
+	}
+	mut root := start
+	max_parent := (end - 1) / 2
+	for root <= max_parent {
+		child := root * 2 + 1
+		mut swap := root
+		swap_f := fetch_field_at(s, indices[swap])!
+		child_f := fetch_field_at(s, indices[child])!
+		if compare_utf8_bytes(swap_f.name, child_f.name) < 0 {
+			swap = child
+		}
+		if child < end {
+			best_f := if swap == root { swap_f } else { child_f }
+			right_f := fetch_field_at(s, indices[child + 1])!
+			if compare_utf8_bytes(best_f.name, right_f.name) < 0 {
+				swap = child + 1
+			}
+		}
+		if swap == root {
+			return
+		}
+		tmp := indices[root]
+		indices[root] = indices[swap]
+		indices[swap] = tmp
+		root = swap
+	}
+}
+
 fn build_sorted_field_indices(s &schema.Schema) ![]int {
 	count := s.field_count()
 	mut indices := []int{cap: count}
@@ -347,20 +413,23 @@ fn build_sorted_field_indices(s &schema.Schema) ![]int {
 	for i := 0; i < count; i++ {
 		indices << i
 	}
-	for i := 1; i < indices.len; i++ {
-		key_idx := indices[i]
-		key_f := fetch_field_at(s, key_idx)!
-		mut j := i - 1
-		for j >= 0 {
-			cur_f := fetch_field_at(s, indices[j])!
-			if compare_utf8_bytes(cur_f.name, key_f.name) > 0 {
-				indices[j + 1] = indices[j]
-				j--
-			} else {
+	if indices.len > 1 {
+		mut start := (indices.len - 2) / 2
+		for start >= 0 {
+			sift_down_field_indices(s, mut indices, start, indices.len - 1)!
+			if start == 0 {
 				break
 			}
+			start--
 		}
-		indices[j + 1] = key_idx
+		mut end := indices.len - 1
+		for end > 0 {
+			tmp := indices[end]
+			indices[end] = indices[0]
+			indices[0] = tmp
+			end--
+			sift_down_field_indices(s, mut indices, 0, end)!
+		}
 	}
 	ok = true
 	return indices
@@ -433,10 +502,12 @@ fn format_schema_version_into(v schema.SchemaVersion, mut buf []u8) int {
 }
 
 fn write_property_schema(mut sink EmitSink, f schema.FieldView, opts BridgeOptions) ! {
-	sink.begin_object()!
-
 	// "type"
 	json_type := field_kind_json_type(f.kind)
+	if json_type == '' {
+		return errors.new_literal(err_uninitialized, .invalid_input, 'invalid schema field kind')
+	}
+	sink.begin_object()!
 	nullable := opts.allow_null && (f.requirement == .optional || f.requirement == .deprecated)
 	sink.write_key('type')!
 	if nullable {
@@ -624,7 +695,8 @@ fn build_encoder_limits(sink &EmitSink, dst_len int) !(int, json.JsonLimits) {
 	if sink.pos == 0 || sink.token_count == 0 {
 		return errors.new_literal(err_encode_failed, .internal, 'invalid empty json measurement')
 	}
-	if sink.pos > u64(max_int) {
+	// Leave headroom for runtime allocator metadata when staging []u8{len: measured_len}.
+	if sink.pos > u64(max_int - 64) {
 		return errors.new_literal(err_encode_failed, .limit_exceeded, 'encoded json exceeds addressable length')
 	}
 	measured_len := int(sink.pos)
@@ -698,8 +770,15 @@ pub fn emit_with_options_into(s &schema.Schema, opts BridgeOptions, mut dst []u8
 	measure_sink.finish()!
 	measured_len, jlim := build_encoder_limits(&measure_sink, dst.len)!
 
-	// Pass 2: encode directly into caller dst with exact bounded JsonLimits.
-	enc := json.new_encoder_into(mut dst, jlim, .minimal) or { return wrap_encode_err(err) }
+	// Pass 2: encode into a disjoint staging buffer with exact bounded JsonLimits,
+	// committing to caller dst only after full validation and length verification succeed.
+	mut stage := []u8{len: measured_len}
+	defer {
+		if stage.cap > 0 {
+			unsafe { stage.free() }
+		}
+	}
+	enc := json.new_encoder_into(mut stage, jlim, .minimal) or { return wrap_encode_err(err) }
 	mut write_sink := EmitSink{
 		measure_only: false
 		enc:          enc
@@ -707,8 +786,12 @@ pub fn emit_with_options_into(s &schema.Schema, opts BridgeOptions, mut dst []u8
 	}
 	write_schema_object(mut write_sink, s, sorted_indices, opts, true, false)!
 	write_sink.finish()!
-	if write_sink.written_len() != measured_len {
+	written := write_sink.written_len()
+	if written != measured_len {
 		return errors.new_literal(err_encode_failed, .internal, 'measured length mismatch during json schema emit')
 	}
-	return write_sink.written_len()
+	for i := 0; i < written; i++ {
+		dst[i] = stage[i]
+	}
+	return written
 }

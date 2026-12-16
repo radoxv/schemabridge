@@ -45,9 +45,10 @@ fn contains_ascii_ci(s string, needle string) bool {
 }
 
 fn has_remote_ref_pattern(s string) bool {
-	if contains_ascii_ci(s, '://') || starts_with_ascii_ci(s, 'http:')
+	if s == '.' || contains_ascii_ci(s, '://') || starts_with_ascii_ci(s, 'http:')
 		|| starts_with_ascii_ci(s, 'https:') || starts_with_ascii_ci(s, 'file:')
-		|| starts_with_ascii_ci(s, 'ftp:') || starts_with_ascii_ci(s, 'data:') {
+		|| starts_with_ascii_ci(s, 'ftp:') || starts_with_ascii_ci(s, 'data:')
+		|| starts_with_ascii_ci(s, 'urn:') {
 		return true
 	}
 	for i := 0; i < s.len; i++ {
@@ -63,7 +64,7 @@ fn has_remote_ref_pattern(s string) bool {
 }
 
 fn is_valid_openapi_component_name(name string) bool {
-	if name == '' {
+	if name == '' || name == '.' {
 		return false
 	}
 	for i := 0; i < name.len; i++ {
@@ -98,16 +99,7 @@ pub fn validate_local_ref(ref_str string) ! {
 	}
 }
 
-fn validate_single_named_schema(ns NamedSchema, opts BridgeOptions) ! {
-	if has_remote_ref_pattern(ns.name) {
-		return errors.new_literal(err_remote_ref_rejected, .invalid_input, 'remote or path-based schema name/$ref is rejected')
-	}
-	if !is_valid_openapi_component_name(ns.name) {
-		return errors.new_literal(err_invalid_schema_name, .invalid_input, 'invalid openapi component schema name')
-	}
-	if ns.schema == unsafe { nil } || !ns.schema.is_valid() {
-		return errors.new_literal(err_uninitialized, .invalid_input, 'uninitialized schema in openapi component list')
-	}
+fn validate_named_schema_losses(ns NamedSchema, opts BridgeOptions) ! {
 	mut rep := analyze_with_options(ns.schema, opts)!
 	defer {
 		rep.destroy()
@@ -117,20 +109,54 @@ fn validate_single_named_schema(ns NamedSchema, opts BridgeOptions) ! {
 	}
 }
 
+fn sift_down_schema_indices(schemas []NamedSchema, mut indices []int, start int, end int) {
+	if end <= 0 {
+		return
+	}
+	mut root := start
+	max_parent := (end - 1) / 2
+	for root <= max_parent {
+		child := root * 2 + 1
+		mut swap := root
+		if compare_utf8_bytes(schemas[indices[swap]].name, schemas[indices[child]].name) < 0 {
+			swap = child
+		}
+		if child < end
+			&& compare_utf8_bytes(schemas[indices[swap]].name, schemas[indices[child + 1]].name) < 0 {
+			swap = child + 1
+		}
+		if swap == root {
+			return
+		}
+		tmp := indices[root]
+		indices[root] = indices[swap]
+		indices[swap] = tmp
+		root = swap
+	}
+}
+
 fn build_sorted_schema_indices(schemas []NamedSchema) []int {
 	mut indices := []int{cap: schemas.len}
 	for i := 0; i < schemas.len; i++ {
 		indices << i
 	}
-	for i := 1; i < indices.len; i++ {
-		key_idx := indices[i]
-		key_name := schemas[key_idx].name
-		mut j := i - 1
-		for j >= 0 && compare_utf8_bytes(schemas[indices[j]].name, key_name) > 0 {
-			indices[j + 1] = indices[j]
-			j--
+	if indices.len > 1 {
+		mut start := (indices.len - 2) / 2
+		for start >= 0 {
+			sift_down_schema_indices(schemas, mut indices, start, indices.len - 1)
+			if start == 0 {
+				break
+			}
+			start--
 		}
-		indices[j + 1] = key_idx
+		mut end := indices.len - 1
+		for end > 0 {
+			tmp := indices[end]
+			indices[end] = indices[0]
+			indices[0] = tmp
+			end--
+			sift_down_schema_indices(schemas, mut indices, 0, end)
+		}
 	}
 	return indices
 }
@@ -196,12 +222,25 @@ pub fn emit_openapi_into(info OpenApiInfo, schemas []NamedSchema, opts BridgeOpt
 		return errors.new_literal(err_invalid_openapi_info, .invalid_input, 'openapi export requires at least one schema')
 	}
 
+	// Canonical, permutation-invariant validation precedence:
+	// 1. Remote/traversal $ref patterns (err_remote_ref_rejected)
+	// 2. Component key character set (err_invalid_schema_name)
+	// 3. Initialized schema pointers (err_uninitialized)
+	// 4. Duplicate component keys (err_duplicate_schema_name)
+	// 5. Per-schema loss analysis in sorted component-key order
 	for i := 0; i < schemas.len; i++ {
-		validate_single_named_schema(schemas[i], opts)!
-		for j := 0; j < i; j++ {
-			if schemas[i].name == schemas[j].name {
-				return errors.new_literal(err_duplicate_schema_name, .conflict, 'duplicate openapi component schema name')
-			}
+		if has_remote_ref_pattern(schemas[i].name) {
+			return errors.new_literal(err_remote_ref_rejected, .invalid_input, 'remote or path-based schema name/$ref is rejected')
+		}
+	}
+	for i := 0; i < schemas.len; i++ {
+		if !is_valid_openapi_component_name(schemas[i].name) {
+			return errors.new_literal(err_invalid_schema_name, .invalid_input, 'invalid openapi component schema name')
+		}
+	}
+	for i := 0; i < schemas.len; i++ {
+		if schemas[i].schema == unsafe { nil } || !schemas[i].schema.is_valid() {
+			return errors.new_literal(err_uninitialized, .invalid_input, 'uninitialized schema in openapi component list')
 		}
 	}
 
@@ -210,6 +249,15 @@ pub fn emit_openapi_into(info OpenApiInfo, schemas []NamedSchema, opts BridgeOpt
 		if sorted_indices.cap > 0 {
 			unsafe { sorted_indices.free() }
 		}
+	}
+
+	for i := 1; i < sorted_indices.len; i++ {
+		if schemas[sorted_indices[i - 1]].name == schemas[sorted_indices[i]].name {
+			return errors.new_literal(err_duplicate_schema_name, .conflict, 'duplicate openapi component schema name')
+		}
+	}
+	for idx in sorted_indices {
+		validate_named_schema_losses(schemas[idx], opts)!
 	}
 
 	// Pass 1: measure exact encoded byte length without touching dst.
@@ -221,8 +269,15 @@ pub fn emit_openapi_into(info OpenApiInfo, schemas []NamedSchema, opts BridgeOpt
 	measure_sink.finish()!
 	measured_len, jlim := build_encoder_limits(&measure_sink, dst.len)!
 
-	// Pass 2: encode directly into caller dst with exact bounded JsonLimits.
-	enc := json.new_encoder_into(mut dst, jlim, .minimal) or { return wrap_encode_err(err) }
+	// Pass 2: encode into a disjoint staging buffer with exact bounded JsonLimits,
+	// committing to caller dst only after full validation and length verification succeed.
+	mut stage := []u8{len: measured_len}
+	defer {
+		if stage.cap > 0 {
+			unsafe { stage.free() }
+		}
+	}
+	enc := json.new_encoder_into(mut stage, jlim, .minimal) or { return wrap_encode_err(err) }
 	mut write_sink := EmitSink{
 		measure_only: false
 		enc:          enc
@@ -230,8 +285,12 @@ pub fn emit_openapi_into(info OpenApiInfo, schemas []NamedSchema, opts BridgeOpt
 	}
 	write_openapi_document(mut write_sink, info, schemas, sorted_indices, opts)!
 	write_sink.finish()!
-	if write_sink.written_len() != measured_len {
+	written := write_sink.written_len()
+	if written != measured_len {
 		return errors.new_literal(err_encode_failed, .internal, 'measured length mismatch during openapi emit')
 	}
-	return write_sink.written_len()
+	for i := 0; i < written; i++ {
+		dst[i] = stage[i]
+	}
+	return written
 }

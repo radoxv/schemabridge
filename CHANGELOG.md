@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Hardened `max_possible_losses`, `checked_loss_alloc_cap`,
+  `compute_default_max_losses`, and `new_loss_collector` against signed integer
+  and byte-size allocation overflow on 32-bit and 64-bit targets.
+- Rejected single dot-segment `.` in `validate_local_ref` and
+  `emit_openapi_into`, and classified `urn:` URI scheme component names as
+  `err_remote_ref_rejected` (`266011`).
+- Added fail-closed state and depth underflow guards in `EmitSink` measurement
+  and exhaustive enum validation in `analyze_field` / `write_property_schema`.
+- Replaced quadratic sorting and OpenAPI duplicate-name checks with iterative
+  $O(N \log N)$ heapsort, $O(M)$ adjacent duplicate detection, and canonical
+  permutation-invariant validation precedence in `emit_openapi_into` (remote
+  `$ref` → component-name syntax → initialized schema → duplicate key → sorted
+  loss analysis).
+- Staged Pass 2 encoding in `emit_with_options_into` and `emit_openapi_into`
+  into a disjoint buffer before committing to `dst`, guaranteeing unconditional
+  error atomicity even under late encoding errors or `dst`/input aliasing.
+- Added `Countergreen` and `Assertide` review/handoff links to `AGENTS.md`,
+  updated `README.md` approval status, and expanded boundary, UTF-8,
+  scalar-extreme, sort-order, aliasing, and `-gc none` LSan regression tests.
+
 ## 0.1.0
 
 - Added root module `schemabridge` with deterministic JSON Schema Draft 2020-12

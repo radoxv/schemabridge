@@ -16,8 +16,8 @@ along three orthogonal axes.
 | `json_schema_2020_12` | `'https://json-schema.org/draft/2020-12/schema'` | — | JSON Schema Draft 2020-12 meta-schema URI |
 | `openapi_version` | `'3.1.1'` | — | Emitted OpenAPI specification version |
 | `err_invalid_policy` | `266001` | `invalid_input` | Unset `Mode`, `IntPrecisionPolicy`, or `UnknownFieldPolicy` |
-| `err_invalid_limits` | `266002` | `invalid_input` | `max_losses <= 0` or invalid negative bound |
-| `err_uninitialized` | `266003` | `invalid_input` | Nil/uninitialized `Schema` or destroyed `MappingReport` |
+| `err_invalid_limits` | `266002` | `invalid_input` / `limit_exceeded` | `max_losses <= 0`, negative bound, or non-addressable loss-buffer allocation |
+| `err_uninitialized` | `266003` | `invalid_input` | Nil/uninitialized `Schema`, corrupt enum descriptor, or destroyed `MappingReport` |
 | `err_out_of_bounds` | `266004` | `invalid_input` | `loss_at(index)` index outside `0 .. loss_count()` |
 | `err_exact_loss` | `266005` | `unsupported` | Blocking `value_validation` loss rejected in `Mode.exact` |
 | `err_loss_limit_exceeded` | `266006` | `limit_exceeded` | Losses exceeded `max_losses` (attaches `field`, `field_id`, `overflow_field`) |
@@ -25,7 +25,7 @@ along three orthogonal axes.
 | `err_invalid_openapi_info` | `266008` | `invalid_input` | Invalid `OpenApiInfo` or empty `schemas` slice |
 | `err_duplicate_schema_name` | `266009` | `conflict` | Duplicate component key in `emit_openapi_into` |
 | `err_invalid_schema_name` | `266010` | `invalid_input` | Component key outside ASCII `[A-Za-z0-9._-]` |
-| `err_remote_ref_rejected` | `266011` | `invalid_input` | Remote URI, path separator, or traversal `$ref` rejected |
+| `err_remote_ref_rejected` | `266011` | `invalid_input` | Remote URI (`http:`, `https:`, `file:`, `ftp:`, `data:`, `urn:`, `://`), path separator, or dot-segment (`.`, `..`) `$ref` rejected |
 | `err_encode_failed` | `266012` | `internal` / `invalid_input` | Non-finite float or internal encoder measurement mismatch |
 
 ## Public Types & Functions
@@ -34,7 +34,7 @@ along three orthogonal axes.
 - **Loss Reporting:** `LossAxis` (`lexical_parser`, `value_validation`, `metadata_roundtrip`), `LossSeverity` (`info`, `warning`, `blocking`), non-owning `LossEntry`, owned `MappingReport` (`is_valid`, `mode`, `loss_count`, `loss_at`, `exact_values`, `exact_roundtrip`, `exact_lexical`, `has_blocking_loss`, `destroy`).
 - **Analysis:** `analyze(s, mode, max_losses) !MappingReport`, `analyze_with_options(s, opts) !MappingReport`.
 - **JSON Schema 2020-12 Emission:** `emit_into(s, mode, mut dst) !int`, `emit_with_options_into(s, opts, mut dst) !int`.
-- **OpenAPI 3.1.1 Emission:** `OpenApiInfo` (`validate()`), `NamedSchema`, `emit_openapi_into(info, schemas, opts, mut dst) !int`, `validate_local_ref(ref_str) !`.
+- **OpenAPI 3.1.1 Emission:** `OpenApiInfo` (`validate()`), `NamedSchema`, `emit_openapi_into(info, schemas, opts, mut dst) !int`, `validate_local_ref(ref_str) !`. `emit_openapi_into` enforces canonical, permutation-invariant validation precedence: remote/traversal `$ref` patterns (`266011`), component-name syntax (`266010`), initialized schema pointers (`266003`), duplicate keys (`266009`), then per-schema loss analysis in sorted component-key order. Both `emit_with_options_into` and `emit_openapi_into` stage Pass 2 into a disjoint buffer and commit to `dst` only after completion, ensuring unconditional error atomicity even if `dst` aliases borrowed caller strings.
 
 ## Semantic Mapping Matrix
 
