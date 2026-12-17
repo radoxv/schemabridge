@@ -5,8 +5,7 @@ All notable changes to `radoxv/schemabridge` are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
+## 0.1.1
 - Hardened `max_possible_losses`, `checked_loss_alloc_cap`,
   `compute_default_max_losses`, and `new_loss_collector` against signed integer
   and byte-size allocation overflow on 32-bit and 64-bit targets.
