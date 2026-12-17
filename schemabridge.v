@@ -8,7 +8,7 @@ import codec.json
 import codec.schema
 
 // version is the semantic release version of radoxv/schemabridge.
-pub const version = '0.1.0'
+pub const version = '0.1.1'
 
 // profile_version identifies the schemabridge annotation vocabulary version.
 pub const profile_version = 'radoxv.schemabridge.v1'
