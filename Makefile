@@ -16,7 +16,7 @@ FMT_TARGETS := $(wildcard *.v) examples
 VMOD_ROOT := $(CURDIR)/.build/vmodules
 VMODULES_PATH := $(VMOD_ROOT):$(shell dirname '$(CURDIR)'):$(HOME)/.vmodules
 
-.PHONY: vmod-shim test fmt vet lsan lint check-imports check-docs ext-probe oracle drift-check drift-gate bridge-provenance check package clean
+.PHONY: vmod-shim test fmt vet lsan tsan check-ci lint check-imports check-docs ext-probe oracle drift-check drift-gate bridge-provenance check package clean
 
 vmod-shim:
 	@mkdir -p '$(VMOD_ROOT)'
@@ -55,6 +55,19 @@ lsan: vmod-shim
 		VMODULES='$(VMODULES_PATH)' '$(V)' -nocache -gc none -cc gcc -cflags '-O0 -fsanitize=address,leak,undefined' -o "$$out" "$$dir"; \
 		ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 LSAN_OPTIONS=exitcode=23 \
 		UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 "$$out" >/dev/null; \
+	done
+
+
+TSAN_TESTS := schemabridge_test.v schemabridge_laws_test.v
+
+tsan: vmod-shim
+	@mkdir -p .build/tsan
+	@for f in $(TSAN_TESTS); do \
+		slug="$${f%.v}"; \
+		out=".build/tsan/$${slug//\//_}"; \
+		echo "[tsan] $$f"; \
+		VMODULES='$(VMODULES_PATH)' '$(V)' -nocache -skip-running -gc none -cc gcc -cflags '-O1 -g -fno-omit-frame-pointer -fsanitize=thread' -o "$$out" "$$f"; \
+		TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1 setarch "$$(uname -m)" -R "$$out"; \
 	done
 
 # Verify external VMODULES consumer can import and execute schemabridge alongside
@@ -100,6 +113,8 @@ bridge-provenance:
 	sha256sum -c --quiet tools/drift/bridges/drift_v/PROVENANCE.sha256
 
 check: check-imports check-docs ext-probe fmt vet test lsan oracle lint drift-check drift-gate bridge-provenance
+
+check-ci: check tsan
 
 package:
 	tools/package.sh schemabridge '$(VERSION)' '$(EPOCH)' '$(OUT)' $(if $(BIN),'$(BIN)')

@@ -28,3 +28,8 @@ layers:
    Decimal-backed validator and `codec.json.validate_against_schema`.
 7. **DRIFT Mutation Gate (`make drift-check`, `make drift-gate`):** verifies
    all 14 cases and kills 100% of generated contract mutants (`0` survived).
+
+## ThreadSanitizer (`make tsan` / `make check-ci`)
+
+- `make tsan` compiles and executes `schemabridge_test.v schemabridge_laws_test.v` under `-gc none -cc gcc -fsanitize=thread` (with `setarch "$(uname -m)" -R` and `TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1`) exercising concurrent `spawn` workers with `0` data races.
+- `make check-ci` runs `make check` followed by `make tsan` (matching Linux CI `run_tsan: true`).

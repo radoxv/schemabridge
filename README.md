@@ -165,6 +165,8 @@ make fmt               # check V formatting
 make vet               # reject any v vet diagnostic
 make test              # run unit/law suites + example (GC default)
 make lsan              # run suites + example under -gc none + ASan/LSan/UBSan
+make tsan              # run concurrent suites under -gc none + GCC ThreadSanitizer
+make check-ci          # full local verification gate + ThreadSanitizer
 make oracle            # run independent Python Draft 2020-12 & OpenAPI 3.1.1 parity oracle
 make lint              # run vlint against vlint.toml
 make drift-check       # validate .drift/ config, profile, and contract
