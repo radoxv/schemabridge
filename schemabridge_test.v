@@ -1986,3 +1986,98 @@ fn test_openapi_aliased_dst_and_permutation_invariant_errors() ! {
 		errors.destroy_error(err)
 	}
 }
+
+struct SchemaBridgeTsanArg {
+mut:
+	schema_ptr voidptr = unsafe { nil }
+	worker_id  int
+	ok         bool
+}
+
+fn schemabridge_tsan_worker(raw voidptr) bool {
+	mut arg := unsafe { &SchemaBridgeTsanArg(raw) }
+	s := unsafe { &schema.Schema(arg.schema_ptr) }
+	mut dst := []u8{len: 2048, cap: 2048}
+	defer {
+		unsafe { dst.free() }
+	}
+	for i := 0; i < 32; i++ {
+		mut rep := analyze(s, .exact, 16) or {
+			errors.destroy_error(err)
+			return false
+		}
+		exact := rep.exact_values()
+		rep.destroy()
+		if !exact {
+			return false
+		}
+		n := emit_into(s, .exact, mut dst) or {
+			errors.destroy_error(err)
+			return false
+		}
+		if n <= 0 {
+			return false
+		}
+	}
+	arg.ok = true
+	return true
+}
+
+fn test_concurrent_analyze_and_emit_tsan() {
+	specs := [
+		schema.FieldSpec{
+			id:          1
+			name:        'id'
+			kind:        .u32_t
+			requirement: .required
+		},
+		schema.FieldSpec{
+			id:          2
+			name:        'flag'
+			kind:        .bool_t
+			requirement: .optional
+		},
+	]
+	defer {
+		unsafe { specs.free() }
+	}
+	mut s := &schema.Schema{}
+	unsafe {
+		*s = schema.new_schema('TsanRecord', sample_version(), specs, sample_limits()) or {
+			free(s)
+			errors.destroy_error(err)
+			assert false
+			return
+		}
+	}
+	defer {
+		s.destroy()
+		unsafe { free(s) }
+	}
+	worker_count := 4
+	mut args := []SchemaBridgeTsanArg{len: worker_count, cap: worker_count}
+	defer {
+		unsafe { args.free() }
+	}
+	for i := 0; i < worker_count; i++ {
+		args[i] = SchemaBridgeTsanArg{
+			schema_ptr: voidptr(s)
+			worker_id:  i
+		}
+	}
+	mut threads := []thread bool{cap: worker_count}
+	for i := 0; i < worker_count; i++ {
+		threads << spawn schemabridge_tsan_worker(voidptr(unsafe { &args[i] }))
+	}
+	mut results := threads.wait()
+	defer {
+		unsafe {
+			threads.free()
+			results.free()
+		}
+	}
+	assert results.len == worker_count
+	for i := 0; i < worker_count; i++ {
+		assert results[i] && args[i].ok
+	}
+}
