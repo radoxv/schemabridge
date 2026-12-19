@@ -529,6 +529,18 @@ class TestSchemaBridgeOracle(unittest.TestCase):
         self.assertEqual(schemas['ParityRecord']['x-radoxv-schema-fingerprint'], self.data['fp_exact'])
         self.assertEqual(schemas['AnnotatedRecord']['x-radoxv-schema-fingerprint'], self.data['fp_ann'])
 
+    def test_external_jsonschema_validator_when_required_or_present(self) -> None:
+        require_ext = os.environ.get('SCHEMABRIDGE_REQUIRE_JSONSCHEMA') == '1'
+        if require_ext:
+            self.assertIsNotNone(
+                Draft202012Validator,
+                'SCHEMABRIDGE_REQUIRE_JSONSCHEMA=1 requires the external jsonschema package',
+            )
+        if Draft202012Validator is None:
+            return
+        for key in ('schema_exact_reject', 'schema_exact_ignore', 'schema_annotated'):
+            Draft202012Validator.check_schema(self.data[key])
+
 
 if __name__ == '__main__':
     unittest.main()

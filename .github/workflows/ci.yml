@@ -24,3 +24,33 @@ jobs:
       run_vlint: true
       run_bridge_provenance: true
       run_windows: true
+
+  external-oracle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      V_C_ERROR_BUG_REPORT_DISABLED: "1"
+      SCHEMABRIDGE_REQUIRE_JSONSCHEMA: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - uses: radoxv/.github/actions/setup-v@4fbeb81f79b3c6e5c6227416cc13dafcedaaaef2 # v1.0.6
+        with:
+          version-file: .v-version
+      - name: Install pinned V dependencies into ~/.vmodules
+        shell: bash
+        run: |
+          mkdir -p ~/.vmodules
+          rm -rf ~/.vmodules/base ~/.vmodules/memory ~/.vmodules/kernels ~/.vmodules/codec
+          git clone --depth 1 --branch v0.3.1 -- https://github.com/radoxv/base.git ~/.vmodules/base
+          git clone --depth 1 --branch v0.3.2 -- https://github.com/radoxv/memory.git ~/.vmodules/memory
+          git clone --depth 1 --branch v0.4.2 -- https://github.com/radoxv/kernels.git ~/.vmodules/kernels
+          git clone --depth 1 --branch v0.3.1 -- https://github.com/radoxv/codec.git ~/.vmodules/codec
+      - name: Install pinned external jsonschema Draft 2020-12 validator
+        run: python3 -m pip install --no-cache-dir "jsonschema==4.23.0"
+      - name: Run mandatory Draft 2020-12 parity oracle
+        run: make oracle
