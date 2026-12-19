@@ -498,6 +498,18 @@ class TestSchemaBridgeOracle(unittest.TestCase):
         by_idx = {idx: (vr, raw) for idx, vr, raw in self.data['f64']}
         # Finite DBL_MAX and subnormal accepted by both codec.json and Draft 2020-12.
         self.assertEqual(by_idx[0][0], 'OK')
+
+    def test_external_jsonschema_validator_when_required_or_present(self) -> None:
+        require_ext = os.environ.get('SCHEMABRIDGE_REQUIRE_JSONSCHEMA') == '1'
+        if require_ext:
+            self.assertIsNotNone(
+                Draft202012Validator,
+                'SCHEMABRIDGE_REQUIRE_JSONSCHEMA=1 requires the external jsonschema package',
+            )
+        if Draft202012Validator is None:
+            return
+        for key in ('schema_exact_reject', 'schema_exact_ignore', 'schema_annotated'):
+            Draft202012Validator.check_schema(self.data[key])
         self.assertTrue(validate_draft_2020_12(s_rej, parse_json_exact(by_idx[0][1])))
         self.assertEqual(by_idx[1][0], 'OK')
         self.assertTrue(validate_draft_2020_12(s_rej, parse_json_exact(by_idx[1][1])))

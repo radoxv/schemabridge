@@ -7,8 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-
-
+- **CI & Oracle (`tools/test_schema_oracle.py`, `.github/workflows/ci.yml`):** enforce `SCHEMABRIDGE_REQUIRE_JSONSCHEMA=1` fail-closed validation against `jsonschema.Draft202012Validator` (`check_schema` + parity checks) in a dedicated `external-oracle` CI job pinned to `jsonschema==4.23.0`.
 - **Tooling (`vlint.toml`):** enable `vlint 0.3.6` rules `mem-spawn-stack-addr-leak = "error"` (`vlang/v#35004`) and `mem-uninit-voidptr-hazard = "warn"` (76/76 rules).
 - **CI & Concurrency (`schemabridge_test.v`, `Makefile`, `.github/workflows/ci.yml`, `docs/testing.md`, `README.md`):** add multi-threaded `spawn` ThreadSanitizer tests under `-gc none`, add `make tsan` and `make check-ci`, and enable `run_tsan: true` in CI.
 - Bump `tools/drift/cli-version` to `0.16.2` and enable `vlint 0.3.5` (74 rules: `build-prod-lto-perf`, `mem-unsafe-mut-alias-hazard`).
