@@ -59,9 +59,9 @@ fn new_loss_collector(field_count int, max_losses int) !LossCollector {
 	}
 }
 
-fn format_u32_into_buf(v u32, mut buf []u8) int {
+fn format_u32_into_buf(v u32, mut buf []u8, offset int) int {
 	if v == 0 {
-		buf[0] = `0`
+		buf[offset] = `0`
 		return 1
 	}
 	mut tmp := [16]u8{}
@@ -73,7 +73,7 @@ fn format_u32_into_buf(v u32, mut buf []u8) int {
 		cur /= 10
 	}
 	for i := 0; i < n; i++ {
-		buf[i] = tmp[n - 1 - i]
+		buf[offset + i] = tmp[n - 1 - i]
 	}
 	return n
 }
@@ -83,7 +83,7 @@ fn make_loss_overflow_error(first_field string, first_id u32, overflow_path stri
 	defer {
 		unsafe { id_buf.free() }
 	}
-	id_len := format_u32_into_buf(first_id, mut id_buf)
+	id_len := format_u32_into_buf(first_id, mut id_buf, 0)
 	id_view := unsafe { tos(id_buf.data, id_len) }
 	mut fields := []errors.Field{cap: 3}
 	fields << errors.field('field', first_field)
@@ -112,7 +112,7 @@ fn make_exact_loss_error(rep &MappingReport) IError {
 	defer {
 		unsafe { id_buf.free() }
 	}
-	id_len := format_u32_into_buf(first_id, mut id_buf)
+	id_len := format_u32_into_buf(first_id, mut id_buf, 0)
 	id_view := unsafe { tos(id_buf.data, id_len) }
 	mut fields := []errors.Field{cap: 3}
 	fields << errors.field('field', first_path)

@@ -7,6 +7,7 @@ import math
 import strconv
 
 const max_u64_val = u64(18446744073709551615)
+const emit_stack_bytes = 1024
 
 enum SinkState {
 	root_empty
@@ -474,31 +475,13 @@ fn field_requirement_label(req schema.FieldRequirement) string {
 }
 
 fn format_schema_version_into(v schema.SchemaVersion, mut buf []u8) int {
-	mut pos := 0
-	mut part := []u8{len: 16}
-	defer {
-		unsafe { part.free() }
-	}
-	n1 := format_u32_into_buf(v.major, mut part)
-	for i := 0; i < n1; i++ {
-		buf[pos] = part[i]
-		pos++
-	}
+	mut pos := format_u32_into_buf(v.major, mut buf, 0)
 	buf[pos] = `.`
 	pos++
-	n2 := format_u32_into_buf(v.minor, mut part)
-	for i := 0; i < n2; i++ {
-		buf[pos] = part[i]
-		pos++
-	}
+	pos += format_u32_into_buf(v.minor, mut buf, pos)
 	buf[pos] = `.`
 	pos++
-	n3 := format_u32_into_buf(v.patch, mut part)
-	for i := 0; i < n3; i++ {
-		buf[pos] = part[i]
-		pos++
-	}
-	return pos
+	return pos + format_u32_into_buf(v.patch, mut buf, pos)
 }
 
 fn write_property_schema(mut sink EmitSink, f schema.FieldView, opts BridgeOptions) ! {
@@ -770,14 +753,21 @@ pub fn emit_with_options_into(s &schema.Schema, opts BridgeOptions, mut dst []u8
 	measure_sink.finish()!
 	measured_len, jlim := build_encoder_limits(&measure_sink, dst.len)!
 
-	// Pass 2: encode into a disjoint staging buffer with exact bounded JsonLimits,
-	// committing to caller dst only after full validation and length verification succeed.
+	if measured_len <= emit_stack_bytes {
+		mut scratch := [emit_stack_bytes]u8{}
+		mut stage := unsafe { voidptr(scratch).vbytes(measured_len) }
+		written := write_measured_schema(s, sorted_indices, opts, jlim, mut stage, mut dst)!
+		return written
+	}
+	// vlint:allow(mem-into-direct-alloc): Large documents need disjoint staging for borrowed strings and late encoder errors.
 	mut stage := []u8{len: measured_len}
 	defer {
-		if stage.cap > 0 {
-			unsafe { stage.free() }
-		}
+		unsafe { stage.free() }
 	}
+	return write_measured_schema(s, sorted_indices, opts, jlim, mut stage, mut dst)
+}
+
+fn write_measured_schema(s &schema.Schema, sorted_indices []int, opts BridgeOptions, jlim json.JsonLimits, mut stage []u8, mut dst []u8) !int {
 	enc := json.new_encoder_into(mut stage, jlim, .minimal) or { return wrap_encode_err(err) }
 	mut write_sink := EmitSink{
 		measure_only: false
@@ -787,7 +777,7 @@ pub fn emit_with_options_into(s &schema.Schema, opts BridgeOptions, mut dst []u8
 	write_schema_object(mut write_sink, s, sorted_indices, opts, true, false)!
 	write_sink.finish()!
 	written := write_sink.written_len()
-	if written != measured_len {
+	if written != stage.len {
 		return errors.new_literal(err_encode_failed, .internal, 'measured length mismatch during json schema emit')
 	}
 	for i := 0; i < written; i++ {
