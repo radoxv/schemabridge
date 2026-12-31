@@ -269,14 +269,20 @@ pub fn emit_openapi_into(info OpenApiInfo, schemas []NamedSchema, opts BridgeOpt
 	measure_sink.finish()!
 	measured_len, jlim := build_encoder_limits(&measure_sink, dst.len)!
 
-	// Pass 2: encode into a disjoint staging buffer with exact bounded JsonLimits,
-	// committing to caller dst only after full validation and length verification succeed.
+	if measured_len <= emit_stack_bytes {
+		mut scratch := [emit_stack_bytes]u8{}
+		mut stage := unsafe { (&scratch[0]).vbytes(measured_len) }
+		return write_measured_openapi(info, schemas, sorted_indices, opts, jlim, mut stage, mut dst)
+	}
+	// vlint:allow(mem-into-direct-alloc): Large documents need disjoint staging for caller-borrowed strings and late encoder errors.
 	mut stage := []u8{len: measured_len}
 	defer {
-		if stage.cap > 0 {
-			unsafe { stage.free() }
-		}
+		unsafe { stage.free() }
 	}
+	return write_measured_openapi(info, schemas, sorted_indices, opts, jlim, mut stage, mut dst)
+}
+
+fn write_measured_openapi(info OpenApiInfo, schemas []NamedSchema, sorted_indices []int, opts BridgeOptions, jlim json.JsonLimits, mut stage []u8, mut dst []u8) !int {
 	enc := json.new_encoder_into(mut stage, jlim, .minimal) or { return wrap_encode_err(err) }
 	mut write_sink := EmitSink{
 		measure_only: false
@@ -286,7 +292,7 @@ pub fn emit_openapi_into(info OpenApiInfo, schemas []NamedSchema, opts BridgeOpt
 	write_openapi_document(mut write_sink, info, schemas, sorted_indices, opts)!
 	write_sink.finish()!
 	written := write_sink.written_len()
-	if written != measured_len {
+	if written != stage.len {
 		return errors.new_literal(err_encode_failed, .internal, 'measured length mismatch during openapi emit')
 	}
 	for i := 0; i < written; i++ {
