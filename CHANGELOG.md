@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Add a fail-closed Linux CI gate requiring 70% line coverage in each executable library source file.
+
 ## 0.1.2
 
 - Use stack scratch for small atomic JSON exports, write schema versions directly, and update vlint, DRIFT, and shared CI pins.
