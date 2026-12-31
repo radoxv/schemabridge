@@ -755,8 +755,9 @@ pub fn emit_with_options_into(s &schema.Schema, opts BridgeOptions, mut dst []u8
 
 	if measured_len <= emit_stack_bytes {
 		mut scratch := [emit_stack_bytes]u8{}
-		mut stage := unsafe { (&scratch[0]).vbytes(measured_len) }
-		return write_measured_schema(s, sorted_indices, opts, jlim, mut stage, mut dst)
+		mut stage := unsafe { voidptr(scratch).vbytes(measured_len) }
+		written := write_measured_schema(s, sorted_indices, opts, jlim, mut stage, mut dst)!
+		return written
 	}
 	// vlint:allow(mem-into-direct-alloc): Large documents need disjoint staging for borrowed strings and late encoder errors.
 	mut stage := []u8{len: measured_len}
